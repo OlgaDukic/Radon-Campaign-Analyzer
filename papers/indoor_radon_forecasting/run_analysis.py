@@ -20,6 +20,7 @@ import statistics
 from src import transition as ss
 from src import evaluation as ev
 from src import baselines as bl
+from src.observation_variance import ConcentrationVariance
 
 ROOT = Path(__file__).resolve().parent
 REDUCED = "reduced_sirem_informed_kalman"
@@ -124,6 +125,8 @@ def run(output, verify):
     output.mkdir(parents=True, exist_ok=True)
     measurements, cycles = inputs()
     interval = ss._median_interval(measurements)
+    noise_config = json.loads((ROOT / 'config/observation_variance.json').read_text())
+    variable_r = ConcentrationVariance.from_config(noise_config)
     cycle_summary = []
     for cycle in cycles:
         rows = ss._rows_in_cycle(measurements, cycle)
@@ -137,6 +140,7 @@ def run(output, verify):
         cycle_summary.append(summary)
     primary, r_sensitivity, f2, q_sensitivity, boundary, parameter_rows = [], [], [], [], [], []
     q_audit, ridge_audit, ridge_purge, invariant, all_traces = [], [], [], [], []
+    noise_comparison, noise_forecasts, noise_traces, noise_invariance = [], [], [], []
     for i, label in enumerate(["Experiment A", "Experiment B"]):
         train, test = (cycles[0], cycles[1]) if i == 0 else (cycles[1], cycles[0])
         training = ss._rows_in_cycle(measurements, train)
@@ -158,6 +162,37 @@ def run(output, verify):
                 row["event_knowledge_status"] = "phase_not_used" if model == GENERIC else "documented_phase_at_issue_time"
                 primary.append(row)
             all_traces.extend(trace)
+            if model in [REDUCED, GENERIC]:
+                alternative, alt_trace = ev._evaluate(label, train, test, testing, params, variance,
+                    'concentration_dependent', 100, F1, interval, model, True,
+                    observation_variance=variable_r)
+                noise_forecasts.extend(usable(alternative))
+                noise_traces.extend(alt_trace)
+                reference_keys = {(x['forecast_origin'], x['target_timestamp']) for x in usable(rows)}
+                assert reference_keys == {(x['forecast_origin'], x['target_timestamp']) for x in usable(alternative)}
+                for scenario, scenario_rows in [('fixed_100', rows), ('concentration_dependent', alternative)]:
+                    for result in summaries(scenario_rows, experiment=label, model=model,
+                                            scenario=scenario, Q=variance):
+                        group = [x for x in usable(scenario_rows) if x['horizon'] == result['horizon']]
+                        result.update(coverage=statistics.mean(x['observation_covered'] for x in group),
+                            mean_PI_width=statistics.mean(x['observation_upper']-x['observation_lower'] for x in group))
+                        noise_comparison.append(result)
+                # At every issue time, remove every future reading and re-evaluate.
+                # Means, variances and bounds must still match the full-series run.
+                forecast_fields = ['forecast_mean', 'latent_state_variance', 'future_observation_variance',
+                                   'observation_lower', 'observation_upper', 'forecast_R', 'update_R']
+                lookup = {(x['forecast_origin'], x['horizon']): x for x in alternative}
+                for stop in range(1, len(testing)+1):
+                    prefix, _ = ev._evaluate(label, train, test, testing[:stop], params, variance,
+                        'concentration_dependent', 100, F1, interval, model, True,
+                        observation_variance=variable_r)
+                    for x in prefix[-len(ss.HORIZONS):]:
+                        reference = lookup[(x['forecast_origin'], x['horizon'])]
+                        passed = all(x[field] == reference[field] for field in forecast_fields)
+                        assert passed, (label, model, x['forecast_origin'], x['horizon'])
+                        noise_invariance.append(dict(experiment=label, model=model,
+                            forecast_origin=x['forecast_origin'], horizon=x['horizon'],
+                            all_future_readings_removed=True, means_variances_bounds_invariant=passed))
         base, alpha, purge = ridge_and_baselines(label, train, test, measurements, interval)
         primary.extend(base)
         ridge_audit.extend(alpha)
@@ -226,12 +261,28 @@ def run(output, verify):
                 mean_PI_width=statistics.mean(x["observation_upper"]-x["observation_lower"] for x in rows)))
     assert all(x["future_measurements_invariant"] and x["future_phase_end_invariant"] for x in invariant)
     assert all(x["forecasts_unchanged"] and x["lag12_unchanged"] for x in ridge_purge)
+    # Descriptive coverage of the campaign, not a new phase assignment or validation set.
+    inside = [x for x in measurements if any(ss._phase_for_time(c, x['measured_at']) is not None for c in cycles)]
+    inside_times = {x['measured_at'] for x in inside}
+    outside = [x for x in measurements if x['measured_at'] not in inside_times]
+    campaign_coverage = []
+    for subset, group in [('full_campaign', measurements), ('selected_cycles', inside), ('outside_cycles', outside)]:
+        values = [x['radon_bq_m3'] for x in group]
+        campaign_coverage.append(dict(subset=subset, observations=len(group),
+            mean_bq_m3=statistics.mean(values), minimum_bq_m3=min(values), maximum_bq_m3=max(values),
+            readings_above_100_bq_m3=sum(x > 100 for x in values),
+            supplied_quality_affected_flags=sum(x.get('regime') == 'quality_affected' for x in group)))
     datasets = {"Cycle_summary": cycle_summary, "Primary_forecasts": primary, "Primary_model_comparison": comparison,
         "Primary_uncertainty": uncertainty, "Observation_variance_sensitivity": r_sensitivity,
         "Q_selection_sensitivity": q_sensitivity, "F2_schedule_scenario": f2,
         "Development_boundary_sensitivity": boundary, "Transition_parameters": parameter_rows,
         "Q_selection": q_audit, "Ridge_alpha_selection": ridge_audit, "Ridge_purge_sensitivity": ridge_purge,
-        "Future_information_tests": invariant, "Filter_diagnostics": all_traces}
+        "Future_information_tests": invariant, "Filter_diagnostics": all_traces,
+        "Concentration_dependent_R_comparison": noise_comparison,
+        "Concentration_dependent_R_forecasts": noise_forecasts,
+        "Concentration_dependent_R_diagnostics": noise_traces,
+        "Concentration_dependent_R_causality": noise_invariance,
+        "Campaign_selection_summary": campaign_coverage}
     for name, rows in datasets.items():
         write_csv(output / f"{name}.csv", rows)
     checks = []
@@ -245,8 +296,11 @@ def run(output, verify):
         total_primary_forecasts=len(primary), comparison_rows=len(comparison),
         identical_target_sets=True, future_information_cases=len(invariant),
         future_information_tests_pass=True, ridge_purge_tests_pass=True, expected_table_checks=checks,
+        concentration_dependent_R=dict(scenario=noise_config, comparison_rows=len(noise_comparison),
+            forecast_rows=len(noise_forecasts), prefix_invariance_checks=len(noise_invariance),
+            identical_primary_target_sets=True, all_prefix_checks_pass=True),
         inputs={p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in [ROOT/"data/radon_timeseries.csv", ROOT/"config/cycles.json"]})
+                for p in [ROOT/"data/radon_timeseries.csv", ROOT/"config/cycles.json", ROOT/'config/observation_variance.json']})
     (output / "verification.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
