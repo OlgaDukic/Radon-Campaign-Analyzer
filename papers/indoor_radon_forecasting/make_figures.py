@@ -36,8 +36,8 @@ def finish(fig, name, destination):
                 pil_kwargs={"compression": "tiff_lzw"})
     plt.close(fig)
 
-def time_axis(ax, hours=False):
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=6))
+def time_axis(ax, hours=False, maxticks=6):
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=maxticks))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%d %b\n%H:%M" if hours else "%d %b"))
     ax.set_xlabel("Stored time (UTC)")
 
@@ -64,17 +64,17 @@ def draw(data_dir, destination):
     def box(x,y,w,h,label):
         ax.add_patch(FancyBboxPatch((x,y),w,h,boxstyle="round,pad=0.08,rounding_size=0.08",
                                    ec="black",fc="white",lw=.8))
-        ax.text(x+w/2,y+h/2,label,ha="center",va="center",fontsize=9,linespacing=1.4)
+        ax.text(x+w/2,y+h/2,label,ha="center",va="center",fontsize=8.5,linespacing=1.3)
     def arrow(a,b):
         ax.add_patch(FancyArrowPatch(a,b,arrowstyle="-|>",mutation_scale=12,lw=.9,color="black"))
     box(2.1,6.65,5.8,1.05,"Radon measurements and documented phases\nTwo cycle-transfer directions")
-    box(.35,4.65,4.2,1.15,"Development cycle\nFit transitions; select Q and ridge penalty")
-    box(5.45,4.65,4.2,1.15,"Evaluation cycle\nUpdate state with current measurement")
+    box(.35,4.65,4.2,1.15,"Development cycle\nFit transitions\nSelect Q and ridge penalty")
+    box(5.45,4.65,4.2,1.15,"Evaluation cycle\nUpdate state with\ncurrent measurement")
     arrow((4,6.65),(2.45,5.8));arrow((6,6.65),(7.55,5.8));arrow((4.55,5.23),(5.45,5.23))
     box(.35,2.45,4.2,1.2,"Comparison models\nPersistence, rolling mean, ridge,\nlocal-level Kalman and open loop")
-    box(5.45,2.45,4.2,1.2,"Direct forecasts: 1, 3 and 6 h\nHold issue-time phase throughout horizon\nPredictive variance: P + R")
+    box(5.45,2.45,4.2,1.2,"Direct forecasts: 1, 3 and 6 h\nHold issue-time phase\nthroughout horizon\nPredictive variance: P + R")
     arrow((7.55,4.65),(7.55,3.65));arrow((2.45,4.65),(2.45,3.65))
-    box(2.1,.35,5.8,1.2,"Common forecast-origin and target pairs\nPoint errors, interval coverage and width\nObservation-variance and phase-boundary sensitivity")
+    box(2.1,.35,5.8,1.2,"Common forecast-origin and target pairs\nPoint errors and future-reading intervals\nSensitivity to R and phase boundaries")
     arrow((2.45,2.45),(4,.35+1.2));arrow((7.55,2.45),(6,.35+1.2))
     finish(fig, "Figure_2", destination)
 
@@ -119,8 +119,10 @@ def draw(data_dir, destination):
         axes[0,col].set_ylabel("MAE (Bq m$^{-3}$)")
         axes[1,col].set(ylabel="Empirical coverage",ylim=(.76,1.01))
         axes[1,col].axhline(.95,color="0.55",ls="-.",lw=.8)
-    axes[0,0].legend(frameon=False,ncol=3,fontsize=8,loc="upper left")
-    fig.tight_layout(h_pad=1.4,w_pad=1.5)
+    handles,labels=axes[0,0].get_legend_handles_labels()
+    fig.legend(handles,labels,frameon=False,ncol=3,fontsize=8,
+               loc="lower center",bbox_to_anchor=(.5,-.005))
+    fig.tight_layout(rect=(0,.065,1,1),h_pad=1.4,w_pad=1.5)
     finish(fig,"Figure_5",destination)
 
     for i,e in enumerate(["Experiment A","Experiment B"]):
@@ -143,7 +145,7 @@ def draw(data_dir, destination):
                 ax.set_ylabel("Radon (Bq m$^{-3}$)")
                 ax.set_title(h.replace("h"," h")+(" — full cycle" if col==0 else " — transition"),loc="left",fontsize=9)
                 if col==1:ax.set_xlim(test.rapid_removal_start-timedelta(hours=12),test.rapid_removal_start+timedelta(hours=20))
-                time_axis(ax,hours=col==1)
+                time_axis(ax,hours=col==1,maxticks=4 if col==0 else 6)
         handles,labels=axes[0,0].get_legend_handles_labels()
         fig.legend(handles,labels,loc="lower center",ncol=2,frameon=False,fontsize=8,bbox_to_anchor=(.5,-.006))
         fig.tight_layout(rect=(0,.055,1,1),h_pad=1.5,w_pad=1.2)
