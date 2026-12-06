@@ -1,0 +1,14 @@
+{
+  "scenario": "concentration_dependent",
+  "equivalent_sensitivity_cpm_per_bq_m3": 0.0069,
+  "integration_minutes": 60.0,
+  "variance_floor_bq_m3_squared": 25.0,
+  "source_doi": "10.1016/j.apradiso.2025.112209",
+  "source_locator": "Mitev et al. (2025), section 2.3, equation (3)",
+  "interpretation": "Literature-informed sensitivity scenario, not calibration of the campaign monitor.",
+  "update_concentration": "One-step prior mean; initialisation uses the first available reading.",
+  "forecast_concentration": "Forecast mean at the target, computed at issue time.",
+  "parameter_policy": "Retain each model's primary development-cycle transition estimates and Q; do not retune on evaluation results.",
+  "floor_policy": "The variance floor equals the lowest pre-existing fixed-R sensitivity value; it is not estimated from evaluation data.",
+  "scope": "The published empirical relation was examined down to approximately 50 Bq/m3; use below this concentration is an explicit extrapolation. Individual background and calibration bias are not estimated."
+}

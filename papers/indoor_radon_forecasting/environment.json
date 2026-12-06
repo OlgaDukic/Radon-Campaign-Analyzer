@@ -1,0 +1,9 @@
+{
+  "python": "3.12.16",
+  "figure_packages": {
+    "matplotlib": "3.10.8",
+    "numpy": "2.3.5",
+    "pillow": "13.0.0"
+  },
+  "core_dependencies": "Python standard library only"
+}
