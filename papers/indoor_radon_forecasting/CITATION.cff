@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this analysis package, please cite this version and its commit."
+type: software
+title: "RADIA Paper 1: phase-conditioned indoor radon forecasting"
+version: 1.0.0
+date-released: 2026-12-06
+authors:
+  - family-names: "Dukić"
+    given-names: "Olga"
+    orcid: "https://orcid.org/0009-0004-1694-9592"
+repository-code: "https://github.com/OlgaDukic/Radon-Campaign-Analyzer"
+abstract: "Standalone code, input measurements and verification summaries for bidirectional cycle-transfer evaluation of short-term indoor radon forecasts."
